@@ -1,0 +1,33 @@
+name: build-ios
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - name: Clone upstream
+        run: git clone --depth 1 https://github.com/00-Evan/shattered-pixel-dungeon.git src
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Build unsigned IPA
+        working-directory: src
+        run: |
+          chmod +x gradlew
+          ./gradlew :ios:createIPA -Probovm.iosSignIdentity="" -Probovm.iosProvisioningProfile="" --stacktrace || ./gradlew :ios:createIPA --stacktrace
+          find ios/build -name '*.ipa' -print
+      - name: Package
+        run: |
+          IPA=$(find src/ios/build -name '*.ipa' | head -1)
+          cp "$IPA" ShatteredPixelDungeon.ipa
+          ls -lh ShatteredPixelDungeon.ipa
+      - name: Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: Shattered Pixel Dungeon iOS build ${{ github.run_number }}
+          files: ShatteredPixelDungeon.ipa
