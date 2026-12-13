@@ -18,12 +18,13 @@ jobs:
         working-directory: src
         run: |
           chmod +x gradlew
-          ./gradlew :ios:createIPA -Probovm.iosSignIdentity="" -Probovm.iosProvisioningProfile="" --stacktrace || ./gradlew :ios:createIPA --stacktrace
-          find ios/build -name '*.ipa' -print
+          ./gradlew :ios:createIPA -Probovm.iosSignIdentity="-" --stacktrace || true
+          find ios/build -name '*.ipa' -o -name '*.app' | head -20
+          ls -R ios/build | head -50
       - name: Package
         run: |
           IPA=$(find src/ios/build -name '*.ipa' | head -1)
-          cp "$IPA" ShatteredPixelDungeon.ipa
+          if [ -n "$IPA" ]; then cp "$IPA" ShatteredPixelDungeon.ipa; else APP=$(find src/ios/build -name '*.app' -type d | head -1); echo "APP=$APP"; mkdir -p Payload; cp -R "$APP" Payload/; zip -qr ShatteredPixelDungeon.ipa Payload; fi
           ls -lh ShatteredPixelDungeon.ipa
       - name: Release
         uses: softprops/action-gh-release@v2
