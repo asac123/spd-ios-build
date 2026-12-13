@@ -14,17 +14,72 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Build unsigned IPA
+      - name: Make self-signed identity and profile
+        run: |
+          cat > cert.cnf <<'CNF'
+          [req]
+          distinguished_name=dn
+          x509_extensions=ext
+          prompt=no
+          [dn]
+          CN=iPhone Developer: Luna (ABCDE12345)
+          O=ABCDE12345
+          OU=ABCDE12345
+          C=US
+          [ext]
+          basicConstraints=critical,CA:false
+          keyUsage=critical,digitalSignature
+          extendedKeyUsage=critical,codeSigning
+          CNF
+          openssl req -x509 -newkey rsa:2048 -keyout key.pem -out cert.pem -days 3650 -nodes -config cert.cnf
+          openssl pkcs12 -export -inkey key.pem -in cert.pem -out cert.p12 -passout pass:1234 -name "iPhone Developer: Luna (ABCDE12345)"
+          security create-keychain -p 1234 build.keychain
+          security default-keychain -s build.keychain
+          security unlock-keychain -p 1234 build.keychain
+          security set-keychain-settings -lut 21600 build.keychain
+          security import cert.p12 -k build.keychain -P 1234 -T /usr/bin/codesign -T /usr/bin/security
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k 1234 build.keychain
+          security add-trusted-cert -d -r trustRoot -k build.keychain cert.pem || true
+          security find-identity -v -p codesigning build.keychain
+          CERTB64=$(openssl x509 -in cert.pem -outform DER | base64 | tr -d '\n')
+          cat > profile.plist <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+          <key>AppIDName</key><string>Shattered Pixel Dungeon</string>
+          <key>ApplicationIdentifierPrefix</key><array><string>ABCDE12345</string></array>
+          <key>CreationDate</key><date>2026-01-01T00:00:00Z</date>
+          <key>DeveloperCertificates</key><array><data>$CERTB64</data></array>
+          <key>Entitlements</key><dict>
+          <key>application-identifier</key><string>ABCDE12345.com.shatteredpixel.shatteredpixeldungeon.apple</string>
+          <key>com.apple.developer.team-identifier</key><string>ABCDE12345</string>
+          <key>get-task-allow</key><true/>
+          <key>keychain-access-groups</key><array><string>ABCDE12345.*</string></array>
+          </dict>
+          <key>ExpirationDate</key><date>2036-01-01T00:00:00Z</date>
+          <key>Name</key><string>SPD Dev</string>
+          <key>Platform</key><array><string>iOS</string></array>
+          <key>ProvisionedDevices</key><array><string>00008130-0000000000000000</string></array>
+          <key>TeamIdentifier</key><array><string>ABCDE12345</string></array>
+          <key>TeamName</key><string>Luna</string>
+          <key>UUID</key><string>12345678-1234-1234-1234-1234567890AB</string>
+          <key>Version</key><integer>1</integer>
+          </dict></plist>
+          PLIST
+          openssl smime -sign -in profile.plist -out profile.mobileprovision -signer cert.pem -inkey key.pem -outform DER -nodetach
+          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
+          cp profile.mobileprovision "$HOME/Library/MobileDevice/Provisioning Profiles/12345678-1234-1234-1234-1234567890AB.mobileprovision"
+          security cms -D -i profile.mobileprovision | head -20
+      - name: Build IPA
         working-directory: src
         run: |
           chmod +x gradlew
-          ./gradlew :ios:createIPA -Probovm.iosSignIdentity="-" --stacktrace || true
-          find ios/build -name '*.ipa' -o -name '*.app' | head -20
-          ls -R ios/build | head -50
+          ./gradlew :ios:createIPA -Probovm.iosSignIdentity="iPhone Developer: Luna (ABCDE12345)" -Probovm.iosProvisioningProfile="$GITHUB_WORKSPACE/profile.mobileprovision" --stacktrace
+          find ios/build -name '*.ipa' -print
       - name: Package
         run: |
           IPA=$(find src/ios/build -name '*.ipa' | head -1)
-          if [ -n "$IPA" ]; then cp "$IPA" ShatteredPixelDungeon.ipa; else APP=$(find src/ios/build -name '*.app' -type d | head -1); echo "APP=$APP"; mkdir -p Payload; cp -R "$APP" Payload/; zip -qr ShatteredPixelDungeon.ipa Payload; fi
+          cp "$IPA" ShatteredPixelDungeon.ipa
           ls -lh ShatteredPixelDungeon.ipa
       - name: Release
         uses: softprops/action-gh-release@v2
