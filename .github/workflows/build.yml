@@ -38,7 +38,7 @@ jobs:
           security unlock-keychain -p 1234 build.keychain
           security set-keychain-settings -lut 21600 build.keychain
           security import cert.p12 -k build.keychain -P 1234 -A
-          timeout 30 security add-trusted-cert -r trustRoot -k build.keychain cert.pem || true
+          perl -e "alarm 30; exec @ARGV" security add-trusted-cert -r trustRoot -k build.keychain cert.pem || true
           security find-identity -v -p codesigning build.keychain
           CERTB64=$(openssl x509 -in cert.pem -outform DER | base64 | tr -d '\n')
           cat > profile.plist <<PLIST
